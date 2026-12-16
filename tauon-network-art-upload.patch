@@ -1,0 +1,110 @@
+diff --git a/src/tauon/t_modules/t_atmrip.py b/src/tauon/t_modules/t_atmrip.py
+index cc91389..855d6cc 100644
+--- a/src/tauon/t_modules/t_atmrip.py
++++ b/src/tauon/t_modules/t_atmrip.py
+@@ -187,7 +187,7 @@ def get_uploaded_art_url(tauon: Tauon, tr: TrackClass) -> str | None:
+ 	if not cache.loaded:
+ 		cache.load()
+ 
+-	if getattr(tr, "is_network", False) or tr.file_ext == "RADIO":
++	if tr.file_ext == "RADIO":
+ 		return None
+ 
+ 	offset = current_art_offset(tauon, tr)
+@@ -196,7 +196,9 @@ def get_uploaded_art_url(tauon: Tauon, tr: TrackClass) -> str | None:
+ 
+ 	found = _read_art_bytes(tauon, tr, offset)
+ 	if found is None:
+-		cache.refuse(tr.index, offset)
++		# A server download can fail briefly, so let network tracks retry
++		if not getattr(tr, "is_network", False):
++			cache.refuse(tr.index, offset)
+ 		return None
+ 	raw, source_type, source_path = found
+ 
+diff --git a/src/tauon/t_modules/t_discord.py b/src/tauon/t_modules/t_discord.py
+index 940b71f..22df4f2 100644
+--- a/src/tauon/t_modules/t_discord.py
++++ b/src/tauon/t_modules/t_discord.py
+@@ -538,6 +538,7 @@ def discord_loop_entrypoint(main) -> None:
+                 debug_state = (current_index, str(state_now), is_playing)
+                 if debug_state != last_debug_state:
+                     log(f"Track/state changed idx={current_index} state={state_now} playing={is_playing}")
++                    log(f"Large image: {cached_large_image}")
+                     last_debug_state = debug_state
+ 
+                 last_track_index   = current_index
+diff --git a/src/tauon/t_modules/t_litterbox.py b/src/tauon/t_modules/t_litterbox.py
+index 010f348..db0694f 100644
+--- a/src/tauon/t_modules/t_litterbox.py
++++ b/src/tauon/t_modules/t_litterbox.py
+@@ -293,8 +293,9 @@ def _read_art_bytes(tauon: Tauon, tr: TrackClass, offset: int) -> tuple[bytes, i
+ 
+ 	``offset`` is the cycle position to publish, so what Discord shows is the
+ 	image the user cycled to rather than always the first one found. Source type
+-	is 0 for a file on disk, 1 for art embedded in the tag. Network art (2) is
+-	skipped, being remote already and usually only LAN reachable.
++	is 0 for a file on disk, 1 for art embedded in the tag, 2 for art from a
++	music server. Server art is often only LAN reachable, so its bytes are
++	uploaded and the server's URL is never published.
+ 	"""
+ 	art = tauon.album_art_gen
+ 	try:
+@@ -309,7 +310,7 @@ def _read_art_bytes(tauon: Tauon, tr: TrackClass, offset: int) -> tuple[bytes, i
+ 		offset = 0
+ 
+ 	source_type, source_path = sources[offset][0], sources[offset][1]
+-	if source_type not in (0, 1):
++	if source_type not in (0, 1, 2):
+ 		return None
+ 
+ 	source_image = None
+@@ -398,7 +399,7 @@ def get_uploaded_art_url(tauon: Tauon, tr: TrackClass) -> str | None:
+ 	if not cache.loaded:
+ 		cache.load()
+ 
+-	if getattr(tr, "is_network", False) or tr.file_ext == "RADIO":
++	if tr.file_ext == "RADIO":
+ 		return None
+ 
+ 	# Cheap dict read, so the refusal memo below can be per cycle position
+@@ -409,7 +410,9 @@ def get_uploaded_art_url(tauon: Tauon, tr: TrackClass) -> str | None:
+ 
+ 	found = _read_art_bytes(tauon, tr, offset)
+ 	if found is None:
+-		cache.refuse(tr.index, offset)
++		# A server download can fail briefly, so let network tracks retry
++		if not getattr(tr, "is_network", False):
++			cache.refuse(tr.index, offset)
+ 		return None
+ 	raw, source_type, source_path = found
+ 
+@@ -452,5 +455,5 @@ def get_uploaded_art_url(tauon: Tauon, tr: TrackClass) -> str | None:
+ 		return None
+ 
+ 	cache.put(digest, url)
+-	logging.info(f"Litterbox: uploaded art for {tr.album or tr.title!r}")
++	logging.info(f"Litterbox: uploaded art for {tr.album or tr.title!r}: {url}")
+ 	return url
+diff --git a/src/tauon/tests/test_litterbox.py b/src/tauon/tests/test_litterbox.py
+index 6d97d48..85a5cac 100644
+--- a/src/tauon/tests/test_litterbox.py
++++ b/src/tauon/tests/test_litterbox.py
+@@ -332,3 +332,17 @@ def test_refusal_at_one_position_does_not_block_another(tmp_path: Path, monkeypa
+ 	url = t_litterbox.get_uploaded_art_url(tauon, track)
+ 	assert url == "https://litter.catbox.moe/1.jpg"
+ 	assert _dominant_channel(sent[0]) == 0
++
++
++def test_uploads_art_from_a_music_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
++	folder = tmp_path / "server"
++	folder.mkdir()
++	sources = [(2, _art_file(folder, "0123456789ab", (200, 20, 20)))]
++	sent = _capture_uploads(monkeypatch)
++	tauon = _fake_tauon(tmp_path, sources, folder, offset=0)
++	track = _album_track(folder)
++	track.is_network = True
++	track.file_ext = "SUB"
++
++	assert t_litterbox.get_uploaded_art_url(tauon, track) == "https://litter.catbox.moe/1.jpg"
++	assert len(sent) == 1

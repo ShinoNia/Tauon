@@ -187,7 +187,7 @@ def get_uploaded_art_url(tauon: Tauon, tr: TrackClass) -> str | None:
 	if not cache.loaded:
 		cache.load()
 
-	if getattr(tr, "is_network", False) or tr.file_ext == "RADIO":
+	if tr.file_ext == "RADIO":
 		return None
 
 	offset = current_art_offset(tauon, tr)
@@ -196,7 +196,9 @@ def get_uploaded_art_url(tauon: Tauon, tr: TrackClass) -> str | None:
 
 	found = _read_art_bytes(tauon, tr, offset)
 	if found is None:
-		cache.refuse(tr.index, offset)
+		# A server download can fail briefly, so let network tracks retry
+		if not getattr(tr, "is_network", False):
+			cache.refuse(tr.index, offset)
 		return None
 	raw, source_type, source_path = found
 

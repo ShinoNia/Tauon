@@ -332,3 +332,17 @@ def test_refusal_at_one_position_does_not_block_another(tmp_path: Path, monkeypa
 	url = t_litterbox.get_uploaded_art_url(tauon, track)
 	assert url == "https://litter.catbox.moe/1.jpg"
 	assert _dominant_channel(sent[0]) == 0
+
+
+def test_uploads_art_from_a_music_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+	folder = tmp_path / "server"
+	folder.mkdir()
+	sources = [(2, _art_file(folder, "0123456789ab", (200, 20, 20)))]
+	sent = _capture_uploads(monkeypatch)
+	tauon = _fake_tauon(tmp_path, sources, folder, offset=0)
+	track = _album_track(folder)
+	track.is_network = True
+	track.file_ext = "SUB"
+
+	assert t_litterbox.get_uploaded_art_url(tauon, track) == "https://litter.catbox.moe/1.jpg"
+	assert len(sent) == 1

@@ -538,6 +538,7 @@ def discord_loop_entrypoint(main) -> None:
                 debug_state = (current_index, str(state_now), is_playing)
                 if debug_state != last_debug_state:
                     log(f"Track/state changed idx={current_index} state={state_now} playing={is_playing}")
+                    log(f"Large image: {cached_large_image}")
                     last_debug_state = debug_state
 
                 last_track_index   = current_index

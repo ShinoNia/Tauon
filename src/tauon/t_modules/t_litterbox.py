@@ -293,8 +293,9 @@ def _read_art_bytes(tauon: Tauon, tr: TrackClass, offset: int) -> tuple[bytes, i
 
 	``offset`` is the cycle position to publish, so what Discord shows is the
 	image the user cycled to rather than always the first one found. Source type
-	is 0 for a file on disk, 1 for art embedded in the tag. Network art (2) is
-	skipped, being remote already and usually only LAN reachable.
+	is 0 for a file on disk, 1 for art embedded in the tag, 2 for art from a
+	music server. Server art is often only LAN reachable, so its bytes are
+	uploaded and the server's URL is never published.
 	"""
 	art = tauon.album_art_gen
 	try:
@@ -309,7 +310,7 @@ def _read_art_bytes(tauon: Tauon, tr: TrackClass, offset: int) -> tuple[bytes, i
 		offset = 0
 
 	source_type, source_path = sources[offset][0], sources[offset][1]
-	if source_type not in (0, 1):
+	if source_type not in (0, 1, 2):
 		return None
 
 	source_image = None
@@ -398,7 +399,7 @@ def get_uploaded_art_url(tauon: Tauon, tr: TrackClass) -> str | None:
 	if not cache.loaded:
 		cache.load()
 
-	if getattr(tr, "is_network", False) or tr.file_ext == "RADIO":
+	if tr.file_ext == "RADIO":
 		return None
 
 	# Cheap dict read, so the refusal memo below can be per cycle position
@@ -409,7 +410,9 @@ def get_uploaded_art_url(tauon: Tauon, tr: TrackClass) -> str | None:
 
 	found = _read_art_bytes(tauon, tr, offset)
 	if found is None:
-		cache.refuse(tr.index, offset)
+		# A server download can fail briefly, so let network tracks retry
+		if not getattr(tr, "is_network", False):
+			cache.refuse(tr.index, offset)
 		return None
 	raw, source_type, source_path = found
 
@@ -452,5 +455,5 @@ def get_uploaded_art_url(tauon: Tauon, tr: TrackClass) -> str | None:
 		return None
 
 	cache.put(digest, url)
-	logging.info(f"Litterbox: uploaded art for {tr.album or tr.title!r}")
+	logging.info(f"Litterbox: uploaded art for {tr.album or tr.title!r}: {url}")
 	return url
